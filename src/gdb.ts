@@ -2888,13 +2888,14 @@ export class GDBDebugSession extends LoggingDebugSession {
             const fmt = this.args.variableUseNaturalFormat ? 'N' : 'x';
             // --thread --frame does not work properly when combined with -data-list-register-values
             await this.miDebugger.sendCommand(`stack-select-frame --thread ${threadId} ${frameId}`);
-            const node = await this.miDebugger.sendCommand(`data-list-register-values ${fmt}`);
-            if (node.resultRecords.resultClass === 'done') {
-                const rv = node.resultRecords.results[0][1];
-                for (const n of rv) {
-                    const id = parseInt(n[0][1]);
-                    const reg = this.registerMapReverse.get(id);
-                    if (reg) {
+            // Dirty hack to visualise RISC-V registers
+            for (const id of this.registerMapReverse.keys()) {
+                const reg = this.registerMapReverse.get(id);
+                try {
+                    const node = await this.miDebugger.sendCommand(`data-list-register-values ${fmt} ${id}`);
+                    if (node.resultRecords.resultClass === 'done') {
+                        const rv = node.resultRecords.results[0][1];
+                        const n = rv[0];
                         const val = n[1][1];
                         const res: DebugProtocol.Variable = {
                             name: reg,
@@ -2929,10 +2930,13 @@ export class GDBDebugSession extends LoggingDebugSession {
                             }
                         }
                         registers.push(res);
+                    } else {
+                        throw new Error('Unable to parse response for reg. values');
                     }
+                } catch (error) {
+                    this.registerMapReverse.delete(id);
+                    this.registerMap.delete(reg);
                 }
-            } else {
-                throw new Error('Unable to parse response for reg. values');
             }
         } catch (error) {
             this.sendErrorResponse(response, 115, `Unable to read registers: ${error.toString()}`);
