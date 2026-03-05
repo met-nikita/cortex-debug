@@ -639,6 +639,24 @@
                                 "type": "string",
                                 "default": null
                             },
+                            "overrideRegisterList": {
+                                "default": null,
+                                "type": "array",
+                                "description": "Override the list of registers that are read from the target. This should be an array of objects with 'name' and 'number' properties corresponding to the register name and number as used by GDB. This is useful for targets where the standard GDB command to get the register list does not work correctly. If this property is not specified, then the register list is obtained from GDB using the standard command `data-list-register-names`.",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "name": {
+                                            "description": "Name of the register",
+                                            "type": "string"
+                                        },
+                                        "number": {
+                                            "description": "Register number",
+                                            "type": "number"
+                                        }
+                                    }
+                                }
+                            },
                             "cpu": {
                                 "default": "cortex-m3",
                                 "type": "string",
@@ -1813,6 +1831,24 @@
                                 "description": "You can supply a regular expression (https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Regular_Expressions) in the configuration property to override the output from the GDB Server that is looked for to determine if the GDB Server has started. Under most circumstances this will not be necessary - but could be needed as a result of a change in the output of a GDB Server making it incompatible with cortex-debug. This property has no effect for bmp or external GDB Server types.",
                                 "type": "string",
                                 "default": null
+                            },
+                            "overrideRegisterList": {
+                                "default": null,
+                                "type": "array",
+                                "description": "Override the list of registers that are read from the target. This should be an array of objects with 'name' and 'number' properties corresponding to the register name and number as used by GDB. This is useful for targets where the standard GDB command to get the register list does not work correctly. If this property is not specified, then the register list is obtained from GDB using the standard command `data-list-register-names`.",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "name": {
+                                            "description": "Name of the register",
+                                            "type": "string"
+                                        },
+                                        "number": {
+                                            "description": "Register number",
+                                            "type": "number"
+                                        }
+                                    }
+                                }
                             },
                             "cpu": {
                                 "default": "cortex-m3",

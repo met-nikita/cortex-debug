@@ -2860,21 +2860,28 @@ export class GDBDebugSession extends LoggingDebugSession {
         const registers: DebugProtocol.Variable[] = [];
         try {
             if (this.registerMap.size === 0) {
-                const node = await this.miDebugger.sendCommand('data-list-register-names');
-                if (node.resultRecords.resultClass === 'done') {
-                    node.resultRecords.results.forEach((rr) => {
-                        if (rr[0] === 'register-names') {
-                            const registerNames = rr[1];
-                            let idx = 0;
-                            for (const reg of registerNames) {
-                                if (reg !== '') {
-                                    this.registerMap.set(reg, idx);
-                                    this.registerMapReverse.set(idx, reg);
+                if (this.args.overrideRegisterList == null) {
+                    const node = await this.miDebugger.sendCommand('data-list-register-names');
+                    if (node.resultRecords.resultClass === 'done') {
+                        node.resultRecords.results.forEach((rr) => {
+                            if (rr[0] === 'register-names') {
+                                const registerNames = rr[1];
+                                let idx = 0;
+                                for (const reg of registerNames) {
+                                    if (reg !== '') {
+                                        this.registerMap.set(reg, idx);
+                                        this.registerMapReverse.set(idx, reg);
+                                    }
+                                    idx++;
                                 }
-                                idx++;
                             }
-                        }
-                    });
+                        });
+                    }
+                } else {
+                    for (const reg of this.args.overrideRegisterList) {
+                        this.registerMap.set(reg.name, reg.number);
+                        this.registerMapReverse.set(reg.number, reg.name);
+                    }
                 }
             }
         } catch (error) {
@@ -2887,52 +2894,57 @@ export class GDBDebugSession extends LoggingDebugSession {
             const [threadId, frameId] = decodeReference(args.variablesReference);
             const fmt = this.args.variableUseNaturalFormat ? 'N' : 'x';
             // --thread --frame does not work properly when combined with -data-list-register-values
+            const register_ids = [...this.registerMapReverse.keys()];
             await this.miDebugger.sendCommand(`stack-select-frame --thread ${threadId} ${frameId}`);
-            const node = await this.miDebugger.sendCommand(`data-list-register-values ${fmt}`);
-            if (node.resultRecords.resultClass === 'done') {
-                const rv = node.resultRecords.results[0][1];
-                for (const n of rv) {
-                    const id = parseInt(n[0][1]);
-                    const reg = this.registerMapReverse.get(id);
-                    if (reg) {
-                        const val = n[1][1];
-                        const res: DebugProtocol.Variable = {
-                            name: reg,
-                            evaluateName: '$' + reg,
-                            value: val,
-                            variablesReference: 0
-                        };
-                        if (!/^[sd][0-9]/i.test(reg) && ((/^0x[0-9a-f]+/i.test(val)) || /^[-]?[0-9]+/.test(val))) {
-                            // No hints for floating point stuff
-                            const intval = parseInt(val.toLowerCase());
-                            res.type = `Register: $${reg} Thread#${threadId}, Frame#${frameId}\n` + toStringDecHexOctBin(intval);
-                            const field = (nm: string, offset: number, width: number): string => {
-                                const v = extractBits(intval, offset, width);
-                                return `\n    ${nm}: ${v.toString()}`;
+            for (let i = 0; i < register_ids.length; i += 4) {
+                const regs_slice = register_ids.slice(i, i + 4);
+                const regs_str = regs_slice.join(' ');
+                const node = await this.miDebugger.sendCommand(`data-list-register-values ${fmt} ${regs_str}`);
+                if (node.resultRecords.resultClass === 'done') {
+                    const rv = node.resultRecords.results[0][1];
+                    for (const n of rv) {
+                        const id = parseInt(n[0][1]);
+                        const reg = this.registerMapReverse.get(id);
+                        if (reg) {
+                            const val = n[1][1];
+                            const res: DebugProtocol.Variable = {
+                                name: reg,
+                                evaluateName: '$' + reg,
+                                value: val,
+                                variablesReference: 0
                             };
-                            // TODO: someday, fake these registers as a struct to VSCode
-                            if (reg.toLowerCase() === 'xpsr') {
-                                res.type += field('Negative Flag (N)', 31, 1);
-                                res.type += field('Zero Flag (Z)', 30, 1);
-                                res.type += field('Carry or borrow flag (C)', 29, 1);
-                                res.type += field('Overflow Flag (V)', 28, 1);
-                                res.type += field('Saturation Flag (Q)', 27, 1);
-                                res.type += field('GE', 16, 4);
-                                res.type += field('Interrupt Number', 0, 8);
-                                res.type += field('ICI/IT', 25, 2);
-                                res.type += field('ICI/IT', 10, 6);
-                                res.type += field('Thumb State (T)', 24, 1);
-                            } else if (reg.toLowerCase() === 'control') {
-                                res.type += field('FPCA', 2, 1);
-                                res.type += field('SPSEL', 1, 1);
-                                res.type += field('nPRIV', 0, 1);
+                            if (!/^[sd][0-9]/i.test(reg) && ((/^0x[0-9a-f]+/i.test(val)) || /^[-]?[0-9]+/.test(val))) {
+                                // No hints for floating point stuff
+                                const intval = parseInt(val.toLowerCase());
+                                res.type = `Register: $${reg} Thread#${threadId}, Frame#${frameId}\n` + toStringDecHexOctBin(intval);
+                                const field = (nm: string, offset: number, width: number): string => {
+                                    const v = extractBits(intval, offset, width);
+                                    return `\n    ${nm}: ${v.toString()}`;
+                                };
+                                // TODO: someday, fake these registers as a struct to VSCode
+                                if (reg.toLowerCase() === 'xpsr') {
+                                    res.type += field('Negative Flag (N)', 31, 1);
+                                    res.type += field('Zero Flag (Z)', 30, 1);
+                                    res.type += field('Carry or borrow flag (C)', 29, 1);
+                                    res.type += field('Overflow Flag (V)', 28, 1);
+                                    res.type += field('Saturation Flag (Q)', 27, 1);
+                                    res.type += field('GE', 16, 4);
+                                    res.type += field('Interrupt Number', 0, 8);
+                                    res.type += field('ICI/IT', 25, 2);
+                                    res.type += field('ICI/IT', 10, 6);
+                                    res.type += field('Thumb State (T)', 24, 1);
+                                } else if (reg.toLowerCase() === 'control') {
+                                    res.type += field('FPCA', 2, 1);
+                                    res.type += field('SPSEL', 1, 1);
+                                    res.type += field('nPRIV', 0, 1);
+                                }
                             }
+                            registers.push(res);
                         }
-                        registers.push(res);
                     }
+                } else {
+                    throw new Error('Unable to parse response for reg. values');
                 }
-            } else {
-                throw new Error('Unable to parse response for reg. values');
             }
         } catch (error) {
             this.sendErrorResponse(response, 115, `Unable to read registers: ${error.toString()}`);
